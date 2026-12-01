@@ -34,7 +34,7 @@ import { PlanSummaryComponent } from './components/plan-summary/plan-summary.com
 import { ProfessionalSectionComponent } from './components/professional-section/professional-section.component';
 import { DietItem } from './models/diet-item.model';
 import { Food } from './models/food.model';
-import { Meal, optionCount, optionItems } from './models/meal.model';
+import { Meal, cloneMeal, optionCount, optionItems } from './models/meal.model';
 import { Measure } from './models/measure.model';
 import { PatientData } from './models/patient-data.model';
 import {
@@ -477,6 +477,50 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
       const optionIndex = this.selectedOptionIndex;
       this.selectTarget({ mealName: event.newName, optionIndex });
     }
+    this.triggerStateChange();
+    this.triggerPlanCalc();
+  }
+
+  /** Inserts a copy of the meal right after it and makes the copy the target. */
+  duplicateMeal(event: { index: number; newName: string }): void {
+    const source = this.meals[event.index];
+    if (!source) return;
+    const copy = cloneMeal(source, event.newName);
+    this.meals = [
+      ...this.meals.slice(0, event.index + 1),
+      copy,
+      ...this.meals.slice(event.index + 1),
+    ];
+    this.selectTarget({ mealName: copy.name, optionIndex: 0 });
+    this.messageService.add({
+      severity: 'success',
+      summary: this.i18nService.t('toast.success'),
+      detail: this.i18nService.t('toast.mealAdded', { mealName: copy.name }),
+    });
+    this.calculateTotals();
+    this.triggerStateChange();
+    this.triggerPlanCalc();
+  }
+
+  /** Replaces the target meal's foods, options and notes with the source's; keeps its name. */
+  copyMealInto(event: { sourceIndex: number; targetIndex: number }): void {
+    const source = this.meals[event.sourceIndex];
+    const target = this.meals[event.targetIndex];
+    if (!source || !target || source === target) return;
+    const copy = cloneMeal(source, target.name);
+    this.meals = this.meals.map((meal, i) => (i === event.targetIndex ? copy : meal));
+    if (this.selectedMealName === target.name) {
+      this.selectedOptionIndex = Math.min(this.selectedOptionIndex, optionCount(copy) - 1);
+    }
+    this.messageService.add({
+      severity: 'success',
+      summary: this.i18nService.t('toast.success'),
+      detail: this.i18nService.t('toast.mealCopied', {
+        source: source.name,
+        target: target.name,
+      }),
+    });
+    this.calculateTotals();
     this.triggerStateChange();
     this.triggerPlanCalc();
   }

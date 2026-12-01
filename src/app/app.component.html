@@ -152,6 +152,9 @@
         (optionAdded)="addOption($event)"
         (optionRemoved)="removeOption($event)"
         (mealAdded)="addMeal($event)"
+        (mealNotesChanged)="triggerStateChange()"
+        (mealDuplicated)="duplicateMeal($event)"
+        (mealCopied)="copyMealInto($event)"
       ></app-diet-builder>
     </div>
 

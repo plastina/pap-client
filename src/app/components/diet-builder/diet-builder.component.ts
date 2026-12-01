@@ -18,9 +18,10 @@ import { DividerModule } from 'primeng/divider';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { InputTextModule } from 'primeng/inputtext';
 import { SelectModule } from 'primeng/select';
+import { Textarea } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
 import { DietItem } from '../../models/diet-item.model';
-import { Meal, optionItems } from '../../models/meal.model';
+import { Meal, copyName, optionItems } from '../../models/meal.model';
 import { Measure } from '../../models/measure.model';
 import { TranslatePipe } from '../../pipes/t.pipe';
 import { I18nService } from '../../services/i18n.service';
@@ -34,6 +35,7 @@ const DIET_BUILDER_IMPORTS = [
   DividerModule,
   TooltipModule,
   SelectModule,
+  Textarea,
   TranslatePipe,
 ];
 
@@ -76,6 +78,12 @@ export class DietBuilderComponent implements OnChanges, OnDestroy {
   @Output() mealDeleted = new EventEmitter<number>();
   @Output() mealTargeted = new EventEmitter<string>();
   @Output() mealAdded = new EventEmitter<string>();
+  /** A meal's free-text note changed (the meal object is already updated). */
+  @Output() mealNotesChanged = new EventEmitter<number>();
+  /** Copy of meal `index`, inserted right after it under `newName`. */
+  @Output() mealDuplicated = new EventEmitter<{ index: number; newName: string }>();
+  /** Meal `sourceIndex`'s contents copied over meal `targetIndex`. */
+  @Output() mealCopied = new EventEmitter<{ sourceIndex: number; targetIndex: number }>();
 
   editingMealIndex: number | null = null;
   editedMealName = '';
@@ -183,6 +191,51 @@ export class DietBuilderComponent implements OnChanges, OnDestroy {
 
   getOptionKcal(items: DietItem[]): number {
     return items.reduce((total, item) => total + this.getItemKcal(item), 0);
+  }
+
+  /** Meal whose "Duplicate" panel is open, if any. */
+  duplicatingMealIndex: number | null = null;
+
+  toggleDuplicate(index: number): void {
+    this.duplicatingMealIndex = this.duplicatingMealIndex === index ? null : index;
+  }
+
+  /** New meal right after this one; its name opens for editing so it can be renamed at once. */
+  duplicateAsNew(index: number): void {
+    this.duplicatingMealIndex = null;
+    const meal = this.meals[index];
+    if (!meal) return;
+    const newName = copyName(this.meals, meal.name, this.i18nService.t('builder.copySuffix'));
+    this.mealDuplicated.emit({ index, newName });
+    this.startEditMeal(index + 1, newName);
+  }
+
+  /** Overwriting a meal that already has foods or notes asks first. */
+  copyMealInto(sourceIndex: number, targetIndex: number): void {
+    this.duplicatingMealIndex = null;
+    const target = this.meals[targetIndex];
+    if (!target) return;
+    const copy = () => this.mealCopied.emit({ sourceIndex, targetIndex });
+    const hasContent =
+      target.items.length > 0 ||
+      (target.alternatives ?? []).some((o) => o.items.length > 0) ||
+      !!target.notes?.trim();
+    if (!hasContent) {
+      copy();
+      return;
+    }
+    this.confirmationService.confirm({
+      header: this.i18nService.t('confirm.copyMeal.header'),
+      message: this.i18nService.t('confirm.copyMeal.message', {
+        source: this.meals[sourceIndex]?.name ?? '',
+        target: target.name,
+      }),
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: this.i18nService.t('confirm.yes'),
+      rejectLabel: this.i18nService.t('confirm.no'),
+      rejectButtonStyleClass: 'p-button-text',
+      accept: copy,
+    });
   }
 
   startEditMeal(index: number, currentName: string): void {
