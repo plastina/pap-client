@@ -458,6 +458,56 @@
   font-size: 0.7rem;
 }
 
+/* Duplicate panel: new meal, or copy over another one */
+.meal__duplicate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs, 0.25rem) var(--spacing-sm);
+  margin-top: var(--spacing-sm);
+  padding: var(--spacing-sm);
+  border: 1px dashed var(--surface-border);
+  border-radius: var(--border-radius);
+}
+
+.meal__duplicate-label {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+/* Free-text note per meal */
+.meal__notes {
+  margin-top: var(--spacing-sm);
+}
+
+.meal__notes-label {
+  display: block;
+  margin-bottom: 0.15rem;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.meal__notes textarea.meal__notes-input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.05rem;
+  border: none;
+  border-bottom: 1px solid var(--surface-border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-color);
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  resize: vertical;
+  transition: border-color 0.2s ease;
+}
+
+.meal__notes textarea.meal__notes-input:focus {
+  outline: none;
+  border-color: var(--primary-color);
+  box-shadow: none;
+}
+
 /* Add-meal affordance */
 .add-meal-row {
   margin-top: var(--spacing-md);

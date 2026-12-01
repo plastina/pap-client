@@ -166,7 +166,7 @@ class PlanWriter {
     this.y += 11;
 
     meals
-      .filter((meal) => filledOptions(meal).length > 0)
+      .filter((meal) => filledOptions(meal).length > 0 || !!meal.notes?.trim())
       .forEach((meal) => this.drawMeal(meal));
 
     const notes: [string, string][] = [];
@@ -349,7 +349,7 @@ class PlanWriter {
     const runs =
       options.length > 1
         ? options.map((items, i) => this.optionRuns(items, i))
-        : options[0].map((item) => this.itemRuns(item));
+        : (options[0] ?? []).map((item) => this.itemRuns(item));
     const rows = runs.map((r) => this.layout(r));
     const rowH = (lines: number) => lines * BODY_LINE + ROW_PAD * 2;
 
@@ -375,7 +375,24 @@ class PlanWriter {
       this.drawLines(lines, MARGIN + 5, baseline);
       this.y += h;
     });
+    this.drawMealNotes(meal.notes);
     this.y += 7;
+  }
+
+  /** The meal's free-text note, in italics right under its foods. */
+  private drawMealNotes(notes?: string): void {
+    const text = notes?.trim();
+    if (!text) return;
+    this.y += 1.5;
+    for (const paragraph of text.split(/\n+/)) {
+      const lines: string[] = this.doc.splitTextToSize(paragraph.trim(), PAGE_W - MARGIN * 2);
+      for (const line of lines) {
+        this.ensureSpace(BODY_LINE);
+        this.setFont('Montserrat', 'italic', BODY_SIZE - 1, BLACK);
+        this.doc.text(line, MARGIN, this.y + 3.7);
+        this.y += BODY_LINE;
+      }
+    }
   }
 
   private drawNote(heading: string, text: string): void {

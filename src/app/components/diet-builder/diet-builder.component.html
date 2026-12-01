@@ -82,6 +82,18 @@
             </button>
             <button
               type="button"
+              class="meal__action"
+              (click)="toggleDuplicate(mealIndex)"
+              [attr.aria-expanded]="duplicatingMealIndex === mealIndex"
+              [attr.aria-controls]="'meal-duplicate-' + mealIndex"
+              [attr.aria-label]="
+                'builder.duplicateAria' | t: { mealName: meal.name }
+              "
+            >
+              {{ "builder.duplicate" | t }}
+            </button>
+            <button
+              type="button"
               class="meal__action meal__action--danger"
               (click)="deleteMeal(mealIndex)"
               [attr.aria-label]="'builder.deleteMeal' | t"
@@ -89,6 +101,35 @@
               {{ "builder.delete" | t }}
             </button>
           </span>
+        </div>
+
+        <div
+          *ngIf="duplicatingMealIndex === mealIndex"
+          class="meal__duplicate"
+          [id]="'meal-duplicate-' + mealIndex"
+        >
+          <button
+            type="button"
+            class="meal__action"
+            (click)="duplicateAsNew(mealIndex)"
+          >
+            <i class="pi pi-plus" aria-hidden="true"></i>
+            {{ "builder.duplicateAsNew" | t }}
+          </button>
+          <ng-container *ngIf="meals.length > 1">
+            <span class="meal__duplicate-label">{{ "builder.copyTo" | t }}</span>
+            <ng-container *ngFor="let other of meals; let otherIndex = index">
+              <button
+                *ngIf="otherIndex !== mealIndex"
+                type="button"
+                class="meal__action"
+                (click)="copyMealInto(mealIndex, otherIndex)"
+              >
+                <i class="pi pi-arrow-right" aria-hidden="true"></i>
+                {{ other.name }}
+              </button>
+            </ng-container>
+          </ng-container>
         </div>
       </ng-container>
 
@@ -269,6 +310,22 @@
         <i class="pi pi-plus" aria-hidden="true"></i>
         {{ "builder.addOption" | t }}
       </button>
+
+      <div class="meal__notes">
+        <label class="meal__notes-label" [for]="'meal-notes-' + mealIndex">
+          {{ "builder.notes" | t }}
+        </label>
+        <textarea
+          pTextarea
+          [id]="'meal-notes-' + mealIndex"
+          class="meal__notes-input"
+          [(ngModel)]="meal.notes"
+          (ngModelChange)="mealNotesChanged.emit(mealIndex)"
+          [placeholder]="'builder.notesPlaceholder' | t"
+          rows="2"
+          [autoResize]="true"
+        ></textarea>
+      </div>
     </div>
   </section>
 </div>
