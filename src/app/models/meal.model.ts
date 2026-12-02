@@ -16,6 +16,24 @@ export interface Meal {
   totalKcal?: number;
 }
 
+/** Locates an item: meal, option (0 = option 1) and position. */
+export interface ItemIndices {
+  mealIndex: number;
+  optionIndex: number;
+  itemIndex: number;
+}
+
+/** Locates a substitute ("ou") of an item. */
+export interface SubstituteIndices extends ItemIndices {
+  subIndex: number;
+}
+
+/** The item at `at`, if it still exists. */
+export function itemAt(meals: Meal[], at: ItemIndices): DietItem | undefined {
+  const meal = meals[at.mealIndex];
+  return meal ? optionItems(meal, at.optionIndex)[at.itemIndex] : undefined;
+}
+
 /** Items of option `index` (0 = option 1). */
 export function optionItems(meal: Meal, index: number): DietItem[] {
   return index === 0 ? meal.items : (meal.alternatives?.[index - 1]?.items ?? []);

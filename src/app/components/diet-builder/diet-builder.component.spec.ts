@@ -2,6 +2,7 @@ import { DietBuilderComponent } from './diet-builder.component';
 import { Meal } from '../../models/meal.model';
 import { Food } from '../../models/food.model';
 import { ConfirmationService } from 'primeng/api';
+import { NgZone } from '@angular/core';
 import { I18nService } from '../../services/i18n.service';
 
 function makeFood(overrides: Partial<Food> = {}): Food {
@@ -23,6 +24,7 @@ function makeComponent(): DietBuilderComponent {
   return new DietBuilderComponent(
     {} as ConfirmationService,
     {} as I18nService,
+    {} as NgZone,
   );
 }
 

@@ -21,8 +21,21 @@ import { SelectModule } from 'primeng/select';
 import { Textarea } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
 import { DietItem } from '../../models/diet-item.model';
-import { Meal, copyName, optionItems } from '../../models/meal.model';
+import {
+  ItemIndices,
+  Meal,
+  SubstituteIndices,
+  copyName,
+  optionItems,
+} from '../../models/meal.model';
 import { Measure } from '../../models/measure.model';
+import {
+  EquivalenceBasis,
+  NUTRIENTS,
+  Nutrient,
+  nutrientDelta,
+  resolveBasis,
+} from '../../models/substitute.model';
 import { TranslatePipe } from '../../pipes/t.pipe';
 import { I18nService } from '../../services/i18n.service';
 
@@ -39,11 +52,21 @@ const DIET_BUILDER_IMPORTS = [
   TranslatePipe,
 ];
 
-interface ItemIndices {
-  mealIndex: number;
-  optionIndex: number;
-  itemIndex: number;
+/** One chip of a substitute's equivalence row. */
+export interface EquivalenceChip {
+  nutrient: Nutrient;
+  /** This nutrient is the one the quantity was computed from. */
+  matched: boolean;
+  /** Substitute minus primary, rounded for display. */
+  delta: number;
 }
+
+const NUTRIENT_LABEL: Record<Nutrient, string> = {
+  kcal: 'builder.kcalShort',
+  protein: 'board.protShort',
+  carbs: 'board.carbShort',
+  fat: 'board.fatShort',
+};
 
 /** Below this width meals sit side by side in a snap track, one per screen. */
 const SWIPE_MEDIA = '(max-width: 767px)';
@@ -53,12 +76,21 @@ const SWIPE_MEDIA = '(max-width: 767px)';
   standalone: true,
   imports: [...DIET_BUILDER_IMPORTS],
   templateUrl: './diet-builder.component.html',
-  styleUrls: ['./diet-builder.component.scss'],
+  styleUrls: ['./diet-builder.component.scss', './diet-builder-substitutes.scss'],
 })
 export class DietBuilderComponent implements OnChanges, OnDestroy {
   @Input() meals: Meal[] = [];
   @Input() selectedMealName = '';
   @Input() selectedOptionIndex = 0;
+  /** Item whose "ou" substitutes the search is currently adding. */
+  @Input() substituteTarget: ItemIndices | null = null;
+
+  @Output() substituteTargeted = new EventEmitter<ItemIndices | null>();
+  /** Measure or basis of a substitute changed; the parent recomputes it. */
+  @Output() substituteChanged = new EventEmitter<
+    SubstituteIndices & { basis?: EquivalenceBasis }
+  >();
+  @Output() substituteRemoved = new EventEmitter<SubstituteIndices>();
 
   @Output() itemRemoved = new EventEmitter<ItemIndices>();
   @Output() itemChanged = new EventEmitter<ItemIndices>();
@@ -152,6 +184,77 @@ export class DietBuilderComponent implements OnChanges, OnDestroy {
 
   removeFoodFromDiet(mealIndex: number, optionIndex: number, itemIndex: number): void {
     this.itemRemoved.emit({ mealIndex, optionIndex, itemIndex });
+  }
+
+  // ── Substitutes ("ou") ────────────────────────────────────────────
+
+  isSubstituteTarget(mealIndex: number, optionIndex: number, itemIndex: number): boolean {
+    const t = this.substituteTarget;
+    return (
+      !!t &&
+      t.mealIndex === mealIndex &&
+      t.optionIndex === optionIndex &&
+      t.itemIndex === itemIndex
+    );
+  }
+
+  /** Toggles the search between adding items and adding this item's substitutes. */
+  toggleSubstituteTarget(mealIndex: number, optionIndex: number, itemIndex: number): void {
+    this.substituteTargeted.emit(
+      this.isSubstituteTarget(mealIndex, optionIndex, itemIndex)
+        ? null
+        : { mealIndex, optionIndex, itemIndex },
+    );
+  }
+
+  /**
+   * Auto + one chip per nutrient. The matched one reads "="; the others show
+   * how far the substitute lands from the primary.
+   */
+  equivalenceChips(primary: DietItem, sub: DietItem): EquivalenceChip[] {
+    const matched = resolveBasis(primary.food, sub.food, sub.basis);
+    const delta = nutrientDelta(primary, sub);
+    return NUTRIENTS.map((nutrient) => ({
+      nutrient,
+      matched: nutrient === matched,
+      delta:
+        nutrient === 'kcal'
+          ? Math.round(delta.kcal)
+          : Math.round(delta[nutrient] * 10) / 10,
+    }));
+  }
+
+  nutrientLabel(nutrient: Nutrient): string {
+    return NUTRIENT_LABEL[nutrient];
+  }
+
+  isAutoBasis(sub: DietItem): boolean {
+    return !sub.basis || sub.basis === 'auto';
+  }
+
+  /** Clicking the chip already chosen by hand goes back to automatic. */
+  setBasis(at: SubstituteIndices, sub: DietItem, nutrient: Nutrient | 'auto'): void {
+    const basis: EquivalenceBasis = sub.basis === nutrient ? 'auto' : nutrient;
+    this.substituteChanged.emit({ ...at, basis });
+  }
+
+  formatDelta(chip: EquivalenceChip): string {
+    if (chip.matched || chip.delta === 0) return '=';
+    const sign = chip.delta > 0 ? '+' : '−';
+    const value = Math.abs(chip.delta).toLocaleString(this.i18nService.currentLanguage, {
+      maximumFractionDigits: chip.nutrient === 'kcal' ? 0 : 1,
+    });
+    return chip.nutrient === 'kcal' ? `${sign}${value}` : `${sign}${value} g`;
+  }
+
+  /** "112 g", "1½ colher de sopa (25 g)": a derived amount, so read-only text. */
+  substituteAmount(sub: DietItem): string {
+    const qty = sub.displayQuantity.toLocaleString(this.i18nService.currentLanguage, {
+      maximumFractionDigits: 1,
+    });
+    const unit = sub.food?.unit === 'ml' ? 'mL' : 'g';
+    const isBase = sub.selectedMeasure === 'grama' || sub.selectedMeasure === 'mililitro';
+    return isBase ? `${qty} ${unit}` : qty;
   }
 
   /** Option 1 lives in meal.items; options 2+ in meal.alternatives. */

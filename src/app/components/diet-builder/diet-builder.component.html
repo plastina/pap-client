@@ -231,7 +231,11 @@
           <span></span>
         </div>
 
-        <div *ngFor="let item of items; let itemIndex = index" class="item">
+        <ng-container *ngFor="let item of items; let itemIndex = index">
+        <div
+          class="item"
+          [class.is-sub-target]="isSubstituteTarget(mealIndex, optionIndex, itemIndex)"
+        >
           <div class="item__qty">
             <p-inputNumber
               [(ngModel)]="item.displayQuantity"
@@ -252,6 +256,29 @@
 
           <div class="item__name" [title]="item.food.name">
             <span>{{ item.food.name }}</span>
+            <button
+              type="button"
+              class="sub-toggle"
+              [class.is-on]="isSubstituteTarget(mealIndex, optionIndex, itemIndex)"
+              [attr.aria-pressed]="isSubstituteTarget(mealIndex, optionIndex, itemIndex)"
+              [attr.aria-label]="
+                'builder.addSubstituteAria' | t: { food: item.food.name }
+              "
+              (click)="toggleSubstituteTarget(mealIndex, optionIndex, itemIndex)"
+            >
+              <i
+                class="pi"
+                [class.pi-plus]="!isSubstituteTarget(mealIndex, optionIndex, itemIndex)"
+                [class.pi-check]="isSubstituteTarget(mealIndex, optionIndex, itemIndex)"
+                aria-hidden="true"
+              ></i>
+              {{
+                (isSubstituteTarget(mealIndex, optionIndex, itemIndex)
+                  ? "builder.substituteDone"
+                  : "builder.or"
+                ) | t
+              }}
+            </button>
           </div>
 
           <div class="item__measure">
@@ -287,6 +314,132 @@
             <i class="pi pi-times" aria-hidden="true"></i>
           </button>
         </div>
+
+        <!-- "Ou" foods: quantity follows the item above; never in the totals. -->
+        <div
+          *ngFor="let sub of item.substitutes ?? []; let subIndex = index"
+          class="item item--sub"
+        >
+          <div class="sub__amount">
+            <span class="sub__or">{{ "builder.or" | t }}</span>
+            <span class="sub__qty">{{ substituteAmount(sub) }}</span>
+          </div>
+
+          <div class="item__name" [title]="sub.food.name">
+            <span>{{ sub.food.name }}</span>
+          </div>
+
+          <div class="item__measure">
+            <p-select
+              [placeholder]="'builder.measure' | t"
+              appendTo="body"
+              [options]="sub.measures"
+              [(ngModel)]="sub.selectedMeasure"
+              (ngModelChange)="
+                substituteChanged.emit({
+                  mealIndex: mealIndex,
+                  optionIndex: optionIndex,
+                  itemIndex: itemIndex,
+                  subIndex: subIndex,
+                })
+              "
+              optionLabel="measure_name"
+              optionValue="measure_name"
+              [ariaLabel]="('builder.measure' | t) + ': ' + sub.food.name"
+            >
+              <ng-template pTemplate="selectedItem" let-option>
+                {{ measureLabel(sub, option) }}
+              </ng-template>
+              <ng-template pTemplate="item" let-option>
+                {{ measureLabel(sub, option) }}
+              </ng-template>
+            </p-select>
+          </div>
+
+          <div class="item__kcal">
+            {{ getItemKcal(sub) | number: "1.0-0" }}
+          </div>
+
+          <button
+            type="button"
+            class="icon-btn icon-btn--remove"
+            (click)="
+              substituteRemoved.emit({
+                mealIndex: mealIndex,
+                optionIndex: optionIndex,
+                itemIndex: itemIndex,
+                subIndex: subIndex,
+              })
+            "
+            [attr.aria-label]="('builder.removeSubstitute' | t) + ': ' + sub.food.name"
+          >
+            <i class="pi pi-times" aria-hidden="true"></i>
+          </button>
+
+          <div
+            class="sub__eq"
+            role="group"
+            [attr.aria-label]="'builder.matchGroupAria' | t: { food: sub.food.name }"
+          >
+            <span class="sub__eq-label">{{ "builder.matchBy" | t }}</span>
+            <button
+              type="button"
+              class="eq-chip eq-chip--auto"
+              [class.is-on]="isAutoBasis(sub)"
+              [attr.aria-pressed]="isAutoBasis(sub)"
+              (click)="
+                setBasis(
+                  {
+                    mealIndex: mealIndex,
+                    optionIndex: optionIndex,
+                    itemIndex: itemIndex,
+                    subIndex: subIndex,
+                  },
+                  sub,
+                  'auto'
+                )
+              "
+            >
+              {{ "builder.matchAuto" | t }}
+            </button>
+            <button
+              *ngFor="let chip of equivalenceChips(item, sub)"
+              type="button"
+              class="eq-chip"
+              [class.is-matched]="chip.matched"
+              [attr.aria-pressed]="chip.matched"
+              [attr.aria-label]="
+                ('builder.matchAria' | t: { nutrient: (nutrientLabel(chip.nutrient) | t) }) +
+                ' (' + formatDelta(chip) + ')'
+              "
+              (click)="
+                setBasis(
+                  {
+                    mealIndex: mealIndex,
+                    optionIndex: optionIndex,
+                    itemIndex: itemIndex,
+                    subIndex: subIndex,
+                  },
+                  sub,
+                  chip.nutrient
+                )
+              "
+            >
+              <span class="eq-chip__name">{{ nutrientLabel(chip.nutrient) | t }}</span>
+              <span class="eq-chip__delta">{{ formatDelta(chip) }}</span>
+            </button>
+          </div>
+        </div>
+
+        <p
+          *ngIf="isSubstituteTarget(mealIndex, optionIndex, itemIndex)"
+          class="sub__hint"
+          role="status"
+        >
+          <i class="pi pi-search" aria-hidden="true"></i>
+          {{ "builder.substituteHint" | t: { food: item.food.name } }}
+        </p>
+        </ng-container>
 
         <div *ngIf="items.length === 0" class="meal__empty">
           <span>{{ "builder.emptyMeal" | t }}</span>

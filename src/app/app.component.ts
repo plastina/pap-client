@@ -34,7 +34,21 @@ import { PlanSummaryComponent } from './components/plan-summary/plan-summary.com
 import { ProfessionalSectionComponent } from './components/professional-section/professional-section.component';
 import { DietItem } from './models/diet-item.model';
 import { Food } from './models/food.model';
-import { Meal, cloneMeal, optionCount, optionItems } from './models/meal.model';
+import {
+  ItemIndices,
+  Meal,
+  SubstituteIndices,
+  cloneMeal,
+  itemAt,
+  optionCount,
+  optionItems,
+} from './models/meal.model';
+import {
+  EquivalenceBasis,
+  syncAllSubstitutes,
+  syncSubstitute,
+  syncSubstitutes,
+} from './models/substitute.model';
 import { Measure } from './models/measure.model';
 import { PatientData } from './models/patient-data.model';
 import {
@@ -54,12 +68,6 @@ type PersistedPatientData = Omit<PatientData, 'dob'> & {
   dob?: string | Date | null;
 };
 
-/** Locates an item: meal, option (0 = option 1) and position. */
-interface ItemIndices {
-  mealIndex: number;
-  optionIndex: number;
-  itemIndex: number;
-}
 
 interface AutoSaveState {
   meals: Meal[];
@@ -112,6 +120,17 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
   set selectedMealName(name: string) {
     if (name !== this.targetMealName) this.selectedOptionIndex = 0;
     this.targetMealName = name;
+    this.substituteTarget = null;
+  }
+
+  /**
+   * While set, searched foods become "ou" substitutes of this item instead of
+   * new items. Cleared whenever items may shift (removal, meal/option changes).
+   */
+  substituteTarget: ItemIndices | null = null;
+
+  private get substitutePrimary(): DietItem | undefined {
+    return this.substituteTarget ? itemAt(this.meals, this.substituteTarget) : undefined;
   }
   patientSessionData: PatientData = {
     name: null,
@@ -167,6 +186,13 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
 
   /** "Almoço" or, when the meal has options, "Almoço · Opção 2". */
   get targetLabel(): string {
+    const primary = this.substitutePrimary;
+    if (primary && this.substituteTarget) {
+      return this.i18nService.t('builder.substituteTargetLabel', {
+        food: primary.food.name,
+        mealName: this.meals[this.substituteTarget.mealIndex]?.name ?? '',
+      });
+    }
     const meal = this.meals.find((m) => m.name === this.selectedMealName);
     if (!meal || optionCount(meal) === 1) return this.selectedMealName;
     const option = this.i18nService.t('builder.option', {
@@ -178,6 +204,34 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
   selectTarget(target: { mealName: string; optionIndex: number }): void {
     this.selectedMealName = target.mealName;
     this.selectedOptionIndex = target.optionIndex;
+    this.substituteTarget = null;
+  }
+
+  /** "+ ou" on an item: the next searched foods become its substitutes. */
+  targetSubstitute(at: ItemIndices | null): void {
+    if (at) {
+      const meal = this.meals[at.mealIndex];
+      if (!meal) return;
+      this.selectTarget({ mealName: meal.name, optionIndex: at.optionIndex });
+    }
+    this.substituteTarget = at;
+  }
+
+  handleSubstituteChange(at: SubstituteIndices & { basis?: EquivalenceBasis }): void {
+    const primary = itemAt(this.meals, at);
+    const sub = primary?.substitutes?.[at.subIndex];
+    if (!primary || !sub) return;
+    if (at.basis) sub.basis = at.basis;
+    syncSubstitute(primary, sub);
+    this.triggerStateChange();
+  }
+
+  handleSubstituteRemove(at: SubstituteIndices): void {
+    const primary = itemAt(this.meals, at);
+    if (!primary?.substitutes) return;
+    primary.substitutes.splice(at.subIndex, 1);
+    if (!primary.substitutes.length) delete primary.substitutes;
+    this.triggerStateChange();
   }
 
   addOption(mealIndex: number): void {
@@ -199,6 +253,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
     const removeAt = Math.max(target.optionIndex - 1, 0);
     meal.alternatives = meal.alternatives.filter((_, i) => i !== removeAt);
     if (!meal.alternatives.length) delete meal.alternatives;
+    this.substituteTarget = null;
     if (meal.name === this.selectedMealName) {
       this.selectedOptionIndex = Math.min(
         this.selectedOptionIndex,
@@ -382,6 +437,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
         rejectLabel: this.i18nService.t('confirm.no'),
         accept: () => {
           this.meals = savedState.meals;
+          syncAllSubstitutes(this.meals);
           this.patientSessionData = this.parsePatientDataOnLoad(
             savedState.patientSessionData,
           );
@@ -509,6 +565,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!source || !target || source === target) return;
     const copy = cloneMeal(source, target.name);
     this.meals = this.meals.map((meal, i) => (i === event.targetIndex ? copy : meal));
+    this.substituteTarget = null;
     if (this.selectedMealName === target.name) {
       this.selectedOptionIndex = Math.min(this.selectedOptionIndex, optionCount(copy) - 1);
     }
@@ -528,6 +585,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
   handleMealDelete(indexToRemove: number): void {
     const mealNameToDelete = this.meals[indexToRemove]?.name;
     this.meals = this.meals.filter((_, index) => index !== indexToRemove);
+    this.substituteTarget = null;
     if (this.selectedMealName === mealNameToDelete) {
       this.selectedMealName = this.meals.length > 0 ? this.meals[0].name : '';
     }
@@ -563,6 +621,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
       targetMeal.items = [];
     }
     const targetItems = optionItems(targetMeal, this.selectedOptionIndex);
+    const primary = this.substitutePrimary;
     const targetLabel = this.targetLabel;
 
     const pushItem = (measures: Measure[]): void => {
@@ -573,6 +632,22 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
         quantityInGrams: 100,
         measures,
       };
+      if (primary) {
+        // "Ou" food: its quantity follows the primary, totals are untouched.
+        newItem.basis = 'auto';
+        syncSubstitute(primary, newItem);
+        primary.substitutes = [...(primary.substitutes ?? []), newItem];
+        this.triggerStateChange();
+        this.messageService.add({
+          severity: 'success',
+          summary: this.i18nService.t('toast.success'),
+          detail: this.i18nService.t('toast.substituteAdded', {
+            foodName: food.name,
+            target: primary.food.name,
+          }),
+        });
+        return;
+      }
       targetItems.push(newItem);
       this.calculateTotals();
       this.triggerStateChange();
@@ -639,10 +714,10 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   handleItemChange(indices: ItemIndices): void {
-    const meal = this.meals[indices.mealIndex];
-    const item = meal && optionItems(meal, indices.optionIndex)[indices.itemIndex];
+    const item = itemAt(this.meals, indices);
     if (item) {
       this.updateGrams(item);
+      syncSubstitutes(item);
       this.calculateTotals();
       this.triggerStateChange();
       this.triggerPlanCalc();
@@ -653,6 +728,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
     const meal = this.meals[indices.mealIndex];
     if (meal) {
       optionItems(meal, indices.optionIndex).splice(indices.itemIndex, 1);
+      this.substituteTarget = null;
       this.calculateTotals();
       this.triggerStateChange();
       this.triggerPlanCalc();
@@ -803,6 +879,7 @@ export class AppComponent implements OnInit, AfterViewInit, OnDestroy {
           throw new Error('Invalid JSON file: unknown format.');
         }
         this.meals = importedMeals;
+        syncAllSubstitutes(this.meals);
         this.patientSessionData =
           this.parsePatientDataOnLoad(importedPatientData);
         this.selectedMealName = this.meals.length > 0 ? this.meals[0].name : '';

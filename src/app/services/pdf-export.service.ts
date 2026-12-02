@@ -527,11 +527,17 @@ class PlanWriter {
 
   /** "Aveia, flocos, crua: 2 colheres de sopa (30 g)" */
   private itemRuns(item: DietItem): Run[] {
-    const { measure, grams } = this.describeQuantity(item);
-    return [
-      { text: `${item.food?.name || '—'}:`, bold: true },
-      { text: measure ? ` ${measure} (${grams})` : ` ${grams}` },
-    ];
+    const runs: Run[] = [];
+    // "Arroz: 4 colheres de sopa (150 g) ou Macarrão: 112 g"
+    [item, ...(item.substitutes ?? [])].forEach((food, i) => {
+      const { measure, grams } = this.describeQuantity(food);
+      if (i > 0) runs.push({ text: ` ${this.i18n.t('pdf.or')} ` });
+      runs.push(
+        { text: `${food.food?.name || '—'}:`, bold: true },
+        { text: measure ? ` ${measure} (${grams})` : ` ${grams}` },
+      );
+    });
+    return runs;
   }
 
   /** "Opção 1: Banana (1 unidade média, 70 g) + Aveia (2 colheres de sopa, 30 g)" */
@@ -540,10 +546,14 @@ class PlanWriter {
       { text: this.i18n.t('pdf.optionLabel', { n: index + 1 }), bold: true },
     ];
     items.forEach((item, i) => {
-      const { measure, grams } = this.describeQuantity(item);
-      const amount = measure ? `${measure}, ${grams}` : grams;
       if (i > 0) runs.push({ text: ' +', bold: true });
-      runs.push({ text: ` ${item.food?.name || '—'} (${amount})` });
+      // "Banana (70 g) ou Maçã (100 g) + Aveia (30 g)"
+      [item, ...(item.substitutes ?? [])].forEach((food, j) => {
+        const { measure, grams } = this.describeQuantity(food);
+        const amount = measure ? `${measure}, ${grams}` : grams;
+        if (j > 0) runs.push({ text: ` ${this.i18n.t('pdf.or')}` });
+        runs.push({ text: ` ${food.food?.name || '—'} (${amount})` });
+      });
     });
     return runs;
   }
